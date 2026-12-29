@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WormTracer · 中心线校正</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6M3 11h11a6 6 0 0 1 6 6v2"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H10a6 6 0 0 0-6 6v2"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.83c-.8.32-1 .83-1 2.17m0 3h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7 7V5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M6 5v14m12-14L9 12l9 7Z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M6 5l9 7-9 7Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="m7 5 12 7-12 7Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="i-adjust" viewBox="0 0 24 24"><path d="M3 18q1-10 6-10m6 0q5 1 6 7"/><circle cx="12" cy="8" r="3"/><circle cx="3" cy="19" r="1.5"/><circle cx="21" cy="16" r="1.5"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M2 12h20M12 2v20M5 9l-3 3 3 3m14-6 3 3-3 3M9 5l3-3 3 3M9 19l3 3 3-3"/></symbol>
+    <symbol id="i-draw" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4-13 13-5 1Zm10-10 4 4"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M3 7h18l-4-4m4 14H3l4 4"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M3 6h18M5 6l1 15h12l1-15M9 6V3h6v3m-5 4v7m4-7v7"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-scope" viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-9 2 2h3"/></symbol>
+  </svg>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#105e55"/>
+        <path d="M7 23C6 12 13 9 17 19S29 24 28 12" fill="none" stroke="#92f7ce" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="28" cy="11" r="3.1" fill="white"/>
+      </svg>
+      WormTracer
+    </div>
+    <span class="app-title">中心线校正</span>
+    <span class="spacer"></span>
+    <div class="save-state" id="saveState" role="status">正在加载…</div>
+    <div class="buttons history">
+      <button id="undo" title="撤销 (Ctrl+Z)" disabled><svg><use href="#i-undo"/></svg></button>
+      <button id="redo" title="重做 (Ctrl+Y)" disabled><svg><use href="#i-redo"/></svg></button>
+    </div>
+    <button id="help" class="plain" title="操作说明与快捷键 (?)"><svg><use href="#i-help"/></svg></button>
+    <button id="export" class="primary" disabled><svg><use href="#i-export"/></svg>导出 NPZ</button>
+  </header>
+
+  <main>
+    <div class="workspace">
+      <section class="view">
+        <div class="surface" id="surface">
+          <canvas id="image" aria-label="原始图像和可拖动的中心线"></canvas>
+          <div class="overlay file" id="file"></div>
+          <div class="overlay indicator" id="indicator" hidden></div>
+          <div class="overlay key"><span class="head-dot"></span>头端<span class="tail-dot"></span>尾端</div>
+          <div class="overlay zoom">
+            <button id="eye" title="显示或隐藏中心线 (H)" aria-pressed="true"><svg><use href="#i-eye"/></svg></button>
+            <i></i>
+            <button id="zoomOut" title="缩小图像"><svg><use href="#i-minus"/></svg></button>
+            <output id="scale">100%</output>
+            <button id="zoomIn" title="放大图像"><svg><use href="#i-plus"/></svg></button>
+            <button id="fit" title="图像适应窗口"><svg><use href="#i-fit"/></svg></button>
+          </div>
+          <div class="load" id="load">正在读取原图…</div>
+        </div>
+        <div class="transport">
+          <div class="frame-field">
+            <label for="frame">帧号</label>
+            <input type="number" id="frame" min="0" value="0" title="输入从 0 起算的帧序号，回车跳转">
+            <span id="frameEnd"></span>
+          </div>
+          <div class="playback">
+            <button id="back" title="上一帧 (←)，后退 10 帧 (A)"><svg><use href="#i-back"/></svg></button>
+            <button id="play" title="播放或暂停 (空格)"><svg><use href="#i-play"/></svg></button>
+            <button id="next" title="下一帧 (→)，前进 10 帧 (D)"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <label class="speed-field" title="输入任意正数，支持小数。高速播放时自动跳帧。">
+            <input id="speed" type="number" aria-label="播放速度" value="10" step="any" min="0" list="rates">
+            帧/秒
+          </label>
+          <datalist id="rates">
+            <option value="2"></option><option value="5"></option><option value="10"></option>
+            <option value="15"></option><option value="30"></option><option value="60"></option>
+            <option value="120"></option><option value="300"></option>
+          </datalist>
+        </div>
+      </section>
+
+      <aside>
+        <section class="record">
+          <div class="row"><h2>实验记录</h2><span id="dataset"></span></div>
+          <select id="recording" aria-label="选择记录"></select>
+          <div class="row counts">
+            <span>已校正 <b id="editedCount">0</b></span>
+            <span>无结果 <b id="missingCount">0</b></span>
+            <button class="link" id="nextMissing" disabled>下一空帧<svg><use href="#i-right"/></svg></button>
+          </div>
+        </section>
+        <section class="tools">
+          <div class="row"><h2>中心线编辑</h2><span class="autosave">修改后自动保存</span></div>
+          <div class="toolset">
+            <button data-tool="adjust" aria-pressed="true" title="拖动局部中心线 (1)"><svg><use href="#i-adjust"/></svg>调整</button>
+            <button data-tool="move" aria-pressed="false" title="整体平移中心线 (2)"><svg><use href="#i-move"/></svg>平移</button>
+            <button data-tool="draw" aria-pressed="false" title="从头端到尾端重画 (3)"><svg><use href="#i-draw"/></svg>重画</button>
+          </div>
+          <div class="tool-info">
+            <div id="brush">
+              <div class="row"><label for="radius">拖动影响范围</label><output id="radiusLabel"></output></div>
+              <input type="range" id="radius" min="0" max="45" step="1" value="16" aria-label="拖动影响范围">
+            </div>
+            <div id="hint" hidden></div>
+          </div>
+          <div id="reference" hidden>
+            <span id="referenceText"></span>
+            <button id="apply" class="primary" title="应用初始线 (Enter)"><svg><use href="#i-check"/></svg>应用初始线</button>
+          </div>
+          <div class="actions">
+            <button id="flip" title="调换头尾 (F)"><svg><use href="#i-flip"/></svg>翻转头尾</button>
+            <button id="deleteFrame" class="danger" title="立即删除本帧中心线（无选区时按 Del）"><svg><use href="#i-delete"/></svg>删除本帧</button>
+          </div>
+        </section>
+        <section class="info">
+          <div class="row"><h2>当前帧</h2><span id="source"></span></div>
+          <dl>
+            <dt>中心线长度</dt><dd id="length">—</dd>
+            <dt>帧间平均位移</dt><dd id="step">—</dd>
+            <dt>相机帧号</dt><dd id="block">—</dd>
+          </dl>
+          <div class="row jumps">
+            <span><i class="review-dot"></i>原始待复核 <b id="reviewCount"></b></span>
+            <div class="buttons">
+              <button id="prevReview" title="上一处待复核区间"><svg><use href="#i-left"/></svg></button>
+              <button id="nextReview" title="下一处待复核区间"><svg><use href="#i-right"/></svg></button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <section class="timeline">
+      <div class="row timeline-title">
+        <h2><svg><use href="#i-scope"/></svg>中心线变化率</h2>
+        <span class="units" title="相邻帧 100 个对应点的平均位移">px / 帧</span>
+        <div class="legend">
+          <span><i class="review-dot"></i>原始待复核</span>
+          <span><i class="edited-dot"></i>已校正</span>
+          <span><i class="missing-dot"></i>无结果</span>
+        </div>
+        <span class="spacer"></span>
+        <button id="timeOut" class="plain" title="缩小时间轴"><svg><use href="#i-minus"/></svg></button>
+        <output id="timeScale">1×</output>
+        <button id="timeIn" class="plain" title="放大时间轴"><svg><use href="#i-plus"/></svg></button>
+        <button id="timeFit" title="显示完整时间轴"><svg><use href="#i-fit"/></svg>全程</button>
+      </div>
+      <div id="chart">
+        <canvas id="plot" aria-label="中心线变化率，点击跳转，拖动选择帧区间"></canvas>
+        <div id="playhead" aria-hidden="true" hidden></div>
+        <div id="tooltip" hidden></div>
+      </div>
+      <div class="row timeline-footer">
+        <span id="instructions">单击定位峰值 · 拖动选择区间 · 滚轮缩放</span>
+        <span class="spacer"></span>
+        <button id="zoomRange" class="link" hidden>放大选区</button>
+        <label for="from">选区</label>
+        <input type="number" min="0" id="from" aria-label="选区起始帧" placeholder="起始帧">
+        <span>–</span>
+        <input type="number" min="0" id="to" aria-label="选区结束帧" placeholder="结束帧">
+        <button id="clear" class="plain" title="清除选区 (Esc)" disabled><svg><use href="#i-cross"/></svg></button>
+        <button id="deleteRange" class="danger" title="立即删除选区内的中心线 (Del)" disabled><svg><use href="#i-delete"/></svg>删除选区</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="guide">
+    <div class="row"><h2>操作说明与快捷键</h2><button class="plain" data-close title="关闭"><svg><use href="#i-cross"/></svg></button></div>
+    <p>按原始图像像素绘制，左键拖动曲线进行调整。滚轮缩放图像，右键拖动平移视野。重画时从头端连续画到尾端，松手后按弧长采样为 100 点。</p>
+    <p>帧号从 0 开始。时间轴显示相邻帧对应点的平均位移。单击定位，拖动选区，滚轮缩放。选区包含两端，单击其他位置会保留选区。</p>
+    <p>按 Shift + ← / → 调整选区。光标在选区外时，同侧边界直接移到光标处。在边界上时，两个方向键都微调该边界。在选区内部时，← 调左界，→ 调右界。没有选区时从当前帧开始选择。</p>
+    <p>播放速度可输入任意正数，支持小数。高速播放时自动跳帧，每秒最多显示 30 张图像。Del 立即删除所选中心线，未选区间时删除当前帧，可按 Ctrl + Z 撤销。</p>
+    <p>空帧上的虚线来自之前最近的有效帧。浏览或跳过会保留空帧。完成调整或应用初始线后自动记录校正。导出生成当前记录的完整 NPZ 副本。</p>
+    <dl>
+      <dt>前后 1 帧 / 10 帧</dt><dd>← → / A D</dd>
+      <dt>调整选区边界</dt><dd>Shift + ← →</dd>
+      <dt>播放 / 暂停</dt><dd>空格</dd>
+      <dt>调整 / 平移 / 重画</dt><dd>1 / 2 / 3</dd>
+      <dt>显示中心线 / 翻转头尾</dt><dd>H / F</dd>
+      <dt>应用初始线</dt><dd>Enter</dd>
+      <dt>删除选区或当前帧 / 清除选区</dt><dd>Del / Esc</dd>
+      <dt>撤销 / 重做</dt><dd>Ctrl + Z / Ctrl + Y</dd>
+    </dl>
+  </dialog>
+  <dialog id="exported">
+    <h2>已导出校正结果</h2>
+    <p id="exportPath"></p>
+    <div class="dialog-actions"><button data-close class="primary">完成</button></div>
+  </dialog>
+  <div id="error" role="alert" hidden><span></span><button title="关闭消息"><svg><use href="#i-cross"/></svg></button></div>
+</body>
+</html>
